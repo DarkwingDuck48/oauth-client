@@ -1,8 +1,8 @@
 use clap::Parser;
 use log::{max_level, set_max_level, LevelFilter};
 use std::env;
-mod oauth_lib;
 
+mod oauth_lib;
 use oauth_lib::make_oauth_request;
 
 #[derive(Parser)]
@@ -39,6 +39,7 @@ struct Args {
 #[cfg(test)]
 mod tests;
 
+// Create log file
 fn create_log_file(is_debug: &bool) {
     let mut log_path = env::current_exe().unwrap();
     log_path.pop();

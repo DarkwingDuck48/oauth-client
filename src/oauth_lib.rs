@@ -1,3 +1,5 @@
+/// Implementation of OAuth1.0a authorization
+/// NetSuite encoding must be HMAC-SHA256
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -8,6 +10,9 @@ use url::Url;
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// According to OAuth1.0 specification - <https://datatracker.ietf.org/doc/html/rfc5849#section-3.6>
+///
+/// Exclude chars '-' , '.', '_', '~' from encode set
 fn percent_encode_value(value: &str) -> String {
     const FRAGMENT: &AsciiSet = &NON_ALPHANUMERIC
         .remove(b'-')
@@ -17,6 +22,7 @@ fn percent_encode_value(value: &str) -> String {
     percent_encode(value.as_bytes(), FRAGMENT).to_string()
 }
 
+/// Generate some random string from letters and digits
 fn generate_nonce() -> String {
     use rand::Rng;
 
