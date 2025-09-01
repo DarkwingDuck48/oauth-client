@@ -1,0 +1,106 @@
+use clap::Parser;
+use log::{max_level, set_max_level, LevelFilter};
+use std::env;
+mod oauth_lib;
+
+use oauth_lib::make_oauth_request;
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Args {
+    #[arg(long = "consumer-key", required = true)]
+    consumer_key: String,
+
+    #[arg(long = "consumer-secret", required = true)]
+    consumer_secret: String,
+
+    #[arg(long = "token-key", required = true)]
+    token_key: String,
+
+    #[arg(long = "token-secret", required = true)]
+    token_secret: String,
+
+    #[arg(short = 'r', long = "realm", required = true)]
+    realm: String,
+
+    #[arg(short = 'u', long = "url", required = true)]
+    url: String,
+
+    #[arg(short = 'm', long = "method", default_value = "GET")]
+    method: String,
+
+    #[arg(long = "timeout", default_value = "30")]
+    timeout: u64,
+
+    #[arg(long = "debug", short = 'd', default_value = "false")]
+    debug: bool,
+}
+
+#[cfg(test)]
+mod tests;
+
+fn create_log_file(is_debug: &bool) {
+    let mut log_path = env::current_exe().unwrap();
+    log_path.pop();
+    log_path.push("oauth_client.log");
+    match is_debug {
+        true => set_max_level(LevelFilter::Debug),
+        false => set_max_level(LevelFilter::Info),
+    }
+    simple_logging::log_to_file(log_path, max_level())
+        .expect("Can't create log file with provided log path");
+}
+
+fn main() {
+    let args = Args::parse();
+
+    create_log_file(&args.debug);
+
+    match make_request(&args) {
+        Ok(response) => {
+            log::info!("Success!");
+            println!("{}", response);
+        }
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            log::error!("Error: {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn make_request(args: &Args) -> Result<String, Box<dyn std::error::Error>> {
+    // Build OAuth header
+    let auth_header = make_oauth_request(
+        &args.consumer_key,
+        &args.consumer_secret,
+        &args.token_key,
+        &args.token_secret,
+        &args.realm,
+        &args.url,
+    )?;
+
+    // Make HTTP request
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+
+    log::info!("Sending request to: {}", &args.url);
+
+    let response = client
+        .get(&args.url)
+        .header("Authorization", &auth_header)
+        .header("User-Agent", "Rust-OAuth-Client/1.0")
+        .header("Accept-Encoding", "application/json")
+        .send()?;
+
+    log::info!("Status: {}", response.status());
+
+    if !response.status().is_success() {
+        let error_body = response.text().unwrap_or_default();
+        return Err(format!("HTTP error: {}", error_body).into());
+    }
+
+    let body = response.text()?;
+    Ok(body)
+}
