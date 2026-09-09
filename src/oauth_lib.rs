@@ -29,14 +29,12 @@ fn generate_nonce() -> String {
     let mut rng = rand::rng();
     let charset: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-    let nonce: String = (0..11)
+    (0..11)
         .map(|_| {
             let idx = rng.random_range(0..charset.len());
             charset[idx] as char
         })
-        .collect();
-
-    percent_encode_value(&nonce)
+        .collect()
 }
 
 fn generate_timestamp() -> String {
@@ -53,6 +51,7 @@ fn generate_signature(
     consumer_secret: &str,
     token_secret: &str,
     oauth_params: &[(String, String)],
+    post_body_params: Option<&[(String, String)]>,
 ) -> Result<String, Box<dyn std::error::Error>> {
     // Parse URL to get base URL without query params
     let parsed_url = Url::parse(url)?;
@@ -63,13 +62,20 @@ fn generate_signature(
         parsed_url.path()
     );
 
-    // Collect all parameters (query params + oauth params)
+    // Collect all parameters (query params + oauth params + optional post body params)
     let mut all_params: Vec<(String, String)> = Vec::new();
 
     // Add query parameters
     if let Some(query) = parsed_url.query() {
         for (key, value) in form_urlencoded::parse(query.as_bytes()) {
             all_params.push((String::from(key), percent_encode_value(&value)));
+        }
+    }
+
+    // Add POST body parameters (only for application/x-www-form-urlencoded)
+    if let Some(body_params) = post_body_params {
+        for (key, value) in body_params {
+            all_params.push((String::from(key), percent_encode_value(value)));
         }
     }
 
@@ -96,7 +102,8 @@ fn generate_signature(
         percent_encode_value(&param_string)
     );
 
-    log::debug!("🔍 Base string for signature: {}", base_string);
+    log::debug!("Base string for signature: {}", base_string);
+    eprintln!("[DEBUG] Signature base string:\n{}", base_string);
 
     // Create signing key
     let signing_key = format!(
@@ -105,7 +112,7 @@ fn generate_signature(
         percent_encode_value(token_secret)
     );
 
-    log::debug!("🔑 Signing key: {}", signing_key);
+    log::debug!("Signing key: {}", signing_key);
 
     // Generate HMAC-SHA256 signature
     let mut mac = HmacSha256::new_from_slice(signing_key.as_bytes())?;
@@ -119,14 +126,15 @@ fn generate_signature(
 }
 
 pub fn make_oauth_request(
+    method: &str,
     consumer_key: &str,
     consumer_secret: &str,
     token_key: &str,
     token_secret: &str,
     realm: &str,
     url: &str,
+    post_body_params: Option<&[(String, String)]>,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let method = "GET";
     let timestamp = generate_timestamp();
     let nonce = generate_nonce();
 
@@ -144,20 +152,33 @@ pub fn make_oauth_request(
     ];
 
     // Generate signature
-    let signature = generate_signature(method, url, consumer_secret, token_secret, &oauth_params)?;
+    let signature = generate_signature(
+        method,
+        url,
+        consumer_secret,
+        token_secret,
+        &oauth_params,
+        post_body_params,
+    )?;
 
     log::debug!("Generated signature: {}", signature);
 
     // Build Authorization header
-    let mut auth_header = format!("OAuth realm=\"{}\"", percent_encode_value(realm));
+    // realm value should NOT be percent-encoded per NetSuite TBA convention
+    let mut auth_header = format!("OAuth realm=\"{}\"", realm);
 
     for (key, value) in &oauth_params {
-        auth_header.push_str(&format!(", {}=\"{}\"", key, percent_encode_value(value)));
+        auth_header.push_str(&format!(
+            ", {}=\"{}\"",
+            percent_encode_value(key),
+            percent_encode_value(value)
+        ));
     }
 
     auth_header.push_str(&format!(", oauth_signature=\"{}\"", signature));
 
-    log::debug!("📋 Full Authorization Header:");
-    log::debug!("{}", auth_header);
+    log::debug!("Full Authorization Header:\n{}", auth_header);
+    eprintln!("[DEBUG] Authorization header:\n{}", auth_header);
+
     Ok(auth_header)
 }
